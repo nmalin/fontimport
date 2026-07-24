@@ -1,9 +1,11 @@
 package fr.fontenille.compta
 
+import org.apache.ofbiz.base.util.Debug
 import org.apache.ofbiz.base.util.FileUtil
 import org.apache.commons.io.FileUtils
 import org.apache.ofbiz.base.util.StringUtil
 import org.apache.ofbiz.base.util.UtilDateTime
+import org.apache.ofbiz.entity.condition.EntityConditionBuilder
 import org.odftoolkit.odfdom.doc.OdfSpreadsheetDocument
 import org.odftoolkit.odfdom.doc.table.OdfTable
 import org.odftoolkit.odfdom.doc.table.OdfTableCell
@@ -24,7 +26,7 @@ Map convertToTransaction() {
         }
         Timestamp entryDate = UtilDateTime.toTimestamp(transItems.first().voucherDate)
         String transId = from('AcctgTransactionPeriodView')
-                .where(statusId: 'ATS_BALANCED')
+                .where(new EntityConditionBuilder().NOT_EQUAL(statusId: 'ATS_FINALIZED'))
                 .filterByDate(UtilDateTime.addDaysToTimestamp(
                         UtilDateTime.getMonthStart(entryDate), 1))
                 .queryFirst()?.transId
@@ -90,12 +92,14 @@ Map parseOdsFile(File odsFile) {
     Date voucherDate = getCellVenteDate(table, 'DATE')
     String description = getCellVenteValue(table, 'DESCRIPTION')
     List transItems = []
+    logWarning(" ##  DATE $voucherDate, DESC $description")
     List entries = ['TVA20', 'TVA10', 'TVA55', 'TTC', 'TS'].collect {
         [accountId: getCellVenteAccount(table, it),
          amount: getCellVenteAmount(table, it),
          debitCreditEnumId: it == 'TTC' ? 'DEBIT' : 'CREDIT',
          aTypeEnumId: 'AT_GL']
     }
+    logWarning(" ###  Entries " + entries)
     20.times {i ->
         String ht = 'HT' + i
         if (getCellVenteContains(table, ht)) {
@@ -104,6 +108,7 @@ Map parseOdsFile(File odsFile) {
                         mapAnalAccounts: [AT_PRESTATION: getCellVenteAnalAccount(table, ht)],
                         debitCreditEnumId: 'CREDIT',
                         aTypeEnumId: 'AT_GL']
+            logWarning(" #### " + entries[entries.size() - 1])
         }
     }
     transItems << [transTypeId: 'Vente',
@@ -114,12 +119,13 @@ Map parseOdsFile(File odsFile) {
                    entries: entries.findAll { it.amount > 0 }]
 
     //Banque
-    entries = ['ARRHES','CB','ESP','CHQ','CHQ ANCV','VIR','TTC'].collect {
+    entries = ['ARRHES', 'CB payplug', 'ESP', 'CHQ', 'CHQ ANCV', 'VIR BPVF', 'VIR WERO', 'TTC'].collect {
         [accountId: getCellBanqueAccount(table, it),
          amount: getCellBanqueAmount(table, it),
          debitCreditEnumId: it == 'TTC' ? 'CREDIT' : 'DEBIT',
          aTypeEnumId: 'AT_GL']
     }.findAll { it.amount > 0 }
+    logWarning(" ### $entries")
     transItems << [transTypeId: 'Banque',
                    description: description,
                    voucherDate: voucherDate,
@@ -172,12 +178,12 @@ private static OdfTableCell nextCell(OdfTable table, OdfTableCell cell, int deca
 
 private static Double nextCellAmount(OdfTable table, OdfTableCell cell) {
     String value = nextCellValue(table, cell, 1)
-    return value != null ? nextCell(table, cell, 1).getCurrencyValue() : null
+    return value ? nextCell(table, cell, 1).getCurrencyValue() : null
 }
 
 private static Calendar nextCellDate(OdfTable table, OdfTableCell cell) {
     String value = nextCellValue(table, cell, 1)
-    return value != null ? nextCell(table, cell, 1).getDateValue() : null
+    return value ? nextCell(table, cell, 1).getDateValue() : null
 }
 
 
@@ -186,21 +192,27 @@ static OdfTableCell getCellVenteContains(OdfTable table, String looked) {
 }
 
 static OdfTableCell getCellBanqueContains(OdfTable table, String looked) {
-    return getCellContains(table, looked, 4, 8)
+    return getCellContains(table, looked, 4, 6)
 }
 
 static OdfTableCell getCellContains(OdfTable table, String looked, int colStart, int colEnd) {
     String lookedString = looked.replaceAll('\\s', '')
     OdfTableCell cell = null
-    20.times {rowIdx ->
+    30.times {rowIdx ->
         if (cell) return
+        Debug.logWarning(" ####        --> appel ${rowIdx}", "EEEEEEEE")
         OdfTableRow row = table.getRowByIndex(rowIdx)
+        Debug.logWarning(" ####        --> appel suite", "EEEEEEEE")
         for (int cellIdx = colStart; cellIdx < colEnd; cellIdx++) {
+        Debug.logWarning(" ####        --> appel ${rowIdx} - $cellIdx ", "EEEEEEEE")
             OdfTableCell cellToScan = row.getCellByIndex(cellIdx)
+            Debug.logWarning(" #### looked $looked -> $rowIdx - $cellIdx -> " + cellToScan.getStringValue() , "EEEEEEEE")
             if (lookedString
                     .equalsIgnoreCase(cellToScan.getStringValue()
                             .replaceAll('\\s', ''))) {
                 cell = cellToScan
+                Debug.logWarning(" ####        --> OK", "EEEEEEEE")
+                break
             }
         }
     }
