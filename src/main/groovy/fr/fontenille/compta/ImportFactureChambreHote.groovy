@@ -5,6 +5,7 @@ import org.apache.ofbiz.base.util.FileUtil
 import org.apache.commons.io.FileUtils
 import org.apache.ofbiz.base.util.StringUtil
 import org.apache.ofbiz.base.util.UtilDateTime
+import org.apache.ofbiz.entity.GenericValue
 import org.apache.ofbiz.entity.condition.EntityConditionBuilder
 import org.odftoolkit.odfdom.doc.OdfSpreadsheetDocument
 import org.odftoolkit.odfdom.doc.table.OdfTable
@@ -92,23 +93,23 @@ Map parseOdsFile(File odsFile) {
     Date voucherDate = getCellVenteDate(table, 'DATE')
     String description = getCellVenteValue(table, 'DESCRIPTION')
     List transItems = []
-    logWarning(" ##  DATE $voucherDate, DESC $description")
+    // logWarning(" ##  DATE $voucherDate, DESC $description")
     List entries = ['TVA20', 'TVA10', 'TVA55', 'TTC', 'TS'].collect {
-        [accountId: getCellVenteAccount(table, it),
+        [accountId: ensureAccount(getCellVenteAccount(table, it)),
          amount: getCellVenteAmount(table, it),
          debitCreditEnumId: it == 'TTC' ? 'DEBIT' : 'CREDIT',
          aTypeEnumId: 'AT_GL']
     }
-    logWarning(" ###  Entries " + entries)
+    // logWarning(" ###  Entries " + entries)
     20.times {i ->
         String ht = 'HT' + i
         if (getCellVenteContains(table, ht)) {
-            entries << [accountId: getCellVenteAccount(table, ht),
+            entries << [accountId: ensureAccount(getCellVenteAccount(table, ht)),
                         amount: getCellVenteAmount(table, ht),
                         mapAnalAccounts: [AT_PRESTATION: getCellVenteAnalAccount(table, ht)],
                         debitCreditEnumId: 'CREDIT',
                         aTypeEnumId: 'AT_GL']
-            logWarning(" #### " + entries[entries.size() - 1])
+            // logWarning(" #### " + entries[entries.size() - 1])
         }
     }
     transItems << [transTypeId: 'Vente',
@@ -120,12 +121,12 @@ Map parseOdsFile(File odsFile) {
 
     //Banque
     entries = ['ARRHES', 'CB payplug', 'ESP', 'CHQ', 'CHQ ANCV', 'VIR BPVF', 'VIR WERO', 'TTC'].collect {
-        [accountId: getCellBanqueAccount(table, it),
+        [accountId: ensureAccount(getCellBanqueAccount(table, it)),
          amount: getCellBanqueAmount(table, it),
          debitCreditEnumId: it == 'TTC' ? 'CREDIT' : 'DEBIT',
          aTypeEnumId: 'AT_GL']
     }.findAll { it.amount > 0 }
-    logWarning(" ### $entries")
+    // logWarning(" ### $entries")
     transItems << [transTypeId: 'Banque',
                    description: description,
                    voucherDate: voucherDate,
@@ -200,18 +201,18 @@ static OdfTableCell getCellContains(OdfTable table, String looked, int colStart,
     OdfTableCell cell = null
     30.times {rowIdx ->
         if (cell) return
-        Debug.logWarning(" ####        --> appel ${rowIdx}", "EEEEEEEE")
+        // Debug.logWarning(" ####        --> appel ${rowIdx}", "EEEEEEEE")
         OdfTableRow row = table.getRowByIndex(rowIdx)
-        Debug.logWarning(" ####        --> appel suite", "EEEEEEEE")
+        // Debug.logWarning(" ####        --> appel suite", "EEEEEEEE")
         for (int cellIdx = colStart; cellIdx < colEnd; cellIdx++) {
-        Debug.logWarning(" ####        --> appel ${rowIdx} - $cellIdx ", "EEEEEEEE")
+        // Debug.logWarning(" ####        --> appel ${rowIdx} - $cellIdx ", "EEEEEEEE")
             OdfTableCell cellToScan = row.getCellByIndex(cellIdx)
-            Debug.logWarning(" #### looked $looked -> $rowIdx - $cellIdx -> " + cellToScan.getStringValue() , "EEEEEEEE")
+            // Debug.logWarning(" #### looked $looked -> $rowIdx - $cellIdx -> " + cellToScan.getStringValue() , "EEEEEEEE")
             if (lookedString
                     .equalsIgnoreCase(cellToScan.getStringValue()
                             .replaceAll('\\s', ''))) {
                 cell = cellToScan
-                Debug.logWarning(" ####        --> OK", "EEEEEEEE")
+                // Debug.logWarning(" ####        --> OK", "EEEEEEEE")
                 break
             }
         }
@@ -227,4 +228,21 @@ static Map formatMessage(Map parsed, String message, level='success') {
     return [*: parsed,
             message: message,
             level: level]
+}
+
+String ensureAccount(String accountIdToCheck) {
+    if (!accountIdToCheck) {
+        return ""
+    }
+    GenericValue account = from('NGlAccount').where(accountId: accountIdToCheck).cache().queryFirst()
+    if (!account) {
+        account = from('NGlAccount').where(new EntityConditionBuilder().LIKE(accountId: accountIdToCheck + '%')).cache().queryFirst()
+    }
+    if (!account) {
+        account = from('NGlAccount').where(accountId: accountIdToCheck.substring(0, accountIdToCheck.size() - 1)).cache().queryFirst()
+    }
+    if (!account) {
+        account = from('NGlAccount').where(accountId: accountIdToCheck.substring(0, accountIdToCheck.size() - 2)).cache().queryFirst()
+    }
+    return account.accountId ?: ""
 }
