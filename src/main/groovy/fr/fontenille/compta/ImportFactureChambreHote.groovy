@@ -86,55 +86,57 @@ Map importZippedInvoice() {
 }
 
 Map parseOdsFile(File odsFile) {
-    OdfSpreadsheetDocument doc = OdfSpreadsheetDocument.loadDocument(odsFile)
-    OdfTable table = doc.getTableByName('Compta')
+    try {
+        OdfSpreadsheetDocument doc = OdfSpreadsheetDocument.loadDocument(odsFile)
+        OdfTable table = doc.getTableByName('Compta')
 
-    String voucherRef = StringUtil.removeRegex(odsFile.getName(), '.ods')
-    Date voucherDate = getCellVenteDate(table, 'DATE')
-    String description = getCellVenteValue(table, 'DESCRIPTION')
-    List transItems = []
-    // logWarning(" ##  DATE $voucherDate, DESC $description")
-    List entries = ['TVA20', 'TVA10', 'TVA55', 'TTC', 'TS'].collect {
-        [accountId: ensureAccount(getCellVenteAccount(table, it)),
-         amount: getCellVenteAmount(table, it),
-         debitCreditEnumId: it == 'TTC' ? 'DEBIT' : 'CREDIT',
-         aTypeEnumId: 'AT_GL']
-    }
-    // logWarning(" ###  Entries " + entries)
-    20.times {i ->
-        String ht = 'HT' + i
-        if (getCellVenteContains(table, ht)) {
-            entries << [accountId: ensureAccount(getCellVenteAccount(table, ht)),
-                        amount: getCellVenteAmount(table, ht),
-                        mapAnalAccounts: [AT_PRESTATION: getCellVenteAnalAccount(table, ht)],
-                        debitCreditEnumId: 'CREDIT',
-                        aTypeEnumId: 'AT_GL']
-            // logWarning(" #### " + entries[entries.size() - 1])
+        String voucherRef = StringUtil.removeRegex(odsFile.getName(), '.ods')
+        Date voucherDate = getCellVenteDate(table, 'DATE')
+        String description = getCellVenteValue(table, 'DESCRIPTION')
+        List transItems = []
+        // logWarning(" ##  DATE $voucherDate, DESC $description")
+        List entries = ['TVA20', 'TVA10', 'TVA55', 'TTC', 'TS'].collect {
+            [accountId: ensureAccount(getCellVenteAccount(table, it)),
+             amount: getCellVenteAmount(table, it),
+             debitCreditEnumId: it == 'TTC' ? 'DEBIT' : 'CREDIT',
+             aTypeEnumId: 'AT_GL']
         }
-    }
-    transItems << [transTypeId: 'Vente',
-                   description: description,
-                   voucherDate: voucherDate,
-                   voucherRef: voucherRef,
-                   entryDate: voucherDate,
-                   entries: entries.findAll { it.amount > 0 }]
+        // logWarning(" ###  Entries " + entries)
+        20.times { i ->
+            String ht = 'HT' + i
+            if (getCellVenteContains(table, ht)) {
+                entries << [accountId: ensureAccount(getCellVenteAccount(table, ht)),
+                            amount: getCellVenteAmount(table, ht),
+                            mapAnalAccounts: [AT_PRESTATION: getCellVenteAnalAccount(table, ht)],
+                            debitCreditEnumId: 'CREDIT',
+                            aTypeEnumId: 'AT_GL']
+                // logWarning(" #### " + entries[entries.size() - 1])
+            }
+        }
+        transItems << [transTypeId: 'Vente',
+                       description: description,
+                       voucherDate: voucherDate,
+                       voucherRef: voucherRef,
+                       entryDate: voucherDate,
+                       entries: entries.findAll { it.amount > 0 }]
 
-    //Banque
-    entries = ['ARRHES', 'CB payplug', 'ESP', 'CHQ', 'CHQ ANCV', 'VIR BPVF', 'VIR WERO', 'TTC'].collect {
-        [accountId: ensureAccount(getCellBanqueAccount(table, it)),
-         amount: getCellBanqueAmount(table, it),
-         debitCreditEnumId: it == 'TTC' ? 'CREDIT' : 'DEBIT',
-         aTypeEnumId: 'AT_GL']
-    }.findAll { it.amount > 0 }
-    // logWarning(" ### $entries")
-    transItems << [transTypeId: 'Banque',
-                   description: description,
-                   voucherDate: voucherDate,
-                   voucherRef: voucherRef,
-                   entryDate: voucherDate,
-                   entries: entries]
-
-    return success(transItems: transItems)
+        //Banque
+        entries = ['ARRHES', 'CB payplug', 'ESP', 'CHQ', 'CHQ ANCV', 'VIR BPVF', 'VIR WERO', 'TTC'].collect {
+            [accountId: ensureAccount(getCellBanqueAccount(table, it)),
+             amount: getCellBanqueAmount(table, it),
+             debitCreditEnumId: it == 'TTC' ? 'CREDIT' : 'DEBIT',
+             aTypeEnumId: 'AT_GL']
+        }.findAll { it.amount > 0 }
+        // logWarning(" ### $entries")
+        transItems << [transTypeId: 'Banque',
+                       description: description,
+                       voucherDate: voucherDate,
+                       voucherRef: voucherRef,
+                       entryDate: voucherDate,
+                       entries: entries]
+        return success(transItems: transItems)
+    } catch (Exception e) {}
+    throw new RuntimeException('L\'analyse de la structure du fichier ' + odsFile.getName() + ' a échoué')
 }
 
 private static String getCellVenteAccount(OdfTable table, String description) {
