@@ -118,21 +118,30 @@ Map parseOdsFile(File odsFile) {
                        voucherDate: voucherDate,
                        voucherRef: voucherRef,
                        entryDate: voucherDate,
-                       entries: entries.findAll { it.amount > 0 }]
+                       entries: entries.findAll { it.amount }]
 
         //Banque
-        entries = ['ARRHES', 'CB payplug', 'ESP', 'CHQ', 'CHQ ANCV', 'VIR BPVF', 'VIR WERO', 'TTC'].collect {
-            [accountId: ensureAccount(getCellBanqueAccount(table, it)),
-             amount: getCellBanqueAmount(table, it),
-             debitCreditEnumId: it == 'TTC' ? 'CREDIT' : 'DEBIT',
-             aTypeEnumId: 'AT_GL']
-        }.findAll { it.amount > 0 }
+        Date voucherBankDate = getCellBanqueDate(table, 'DATE')
+        String bankDescription = getCellBanqueValue(table, 'DESCRIPTION')
+        entries = ['ARRHES', 'CB payplug', 'ESP', 'CHQ',
+                   'CHQ ANCV', 'VIR BPVF', 'VIR CRCA',
+                   'Com Booking', 'Com CB Booking',
+                   'ROMPU C', 'ROMPU D',
+                   'VIR WERO', 'TTC']
+                .findAll{
+                    getCellBanqueContains(table, it) }
+                .collect {
+                    [accountId: ensureAccount(getCellBanqueAccount(table, it)),
+                     amount: getCellBanqueAmount(table, it),
+                     debitCreditEnumId: it == 'TTC' ? 'CREDIT' : 'DEBIT',
+                     aTypeEnumId: 'AT_GL'] }
+                .findAll { it.amount }
         // logWarning(" ### $entries")
         transItems << [transTypeId: 'Banque',
-                       description: description,
-                       voucherDate: voucherDate,
+                       description: bankDescription,
+                       voucherDate: voucherBankDate,
                        voucherRef: voucherRef,
-                       entryDate: voucherDate,
+                       entryDate: voucherBankDate,
                        entries: entries]
         return success(transItems: transItems)
     } catch (Exception e) {}
@@ -169,6 +178,15 @@ private static Double getCellBanqueAmount(OdfTable table, String description) {
 private static String getCellBanqueAccount(OdfTable table, String description) {
     OdfTableCell cell = getCellBanqueContains(table, description)
     return nextCellValue(table, cell, 2)
+}
+private static String getCellBanqueValue(OdfTable table, String description) {
+    OdfTableCell cell = getCellBanqueContains(table, description)
+    return nextCellValue(table, cell, 1)
+}
+
+private static Date getCellBanqueDate(OdfTable table, String description) {
+    OdfTableCell cell = getCellBanqueContains(table, description)
+    return nextCellDate(table, cell).getTime()
 }
 
 private static String nextCellValue(OdfTable table, OdfTableCell cell, int decallage) {
